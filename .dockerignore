@@ -1,0 +1,17 @@
+.git
+.github
+.env
+.env.*
+**/__pycache__
+**/.pytest_cache
+.venv
+.pnpm-store
+frontend/node_modules
+frontend/dist
+frontend/coverage
+*.log
+analysis_output
+uploads
+reports
+samples
+docs

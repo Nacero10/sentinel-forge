@@ -1,0 +1,86 @@
+name: sentinel-forge
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      CORS_ORIGINS: http://localhost:5173,http://localhost:8080,http://127.0.0.1:5173,http://127.0.0.1:8080
+      MAX_FILE_SIZE: "52428800"
+      MAX_BATCH_SIZE: "209715200"
+      REDIS_URL: redis://redis:6379/0
+    expose:
+      - "8000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    restart: unless-stopped
+    mem_limit: 768m
+    cpus: 2.0
+    pids_limit: 256
+    networks:
+      - frontend-net
+      - queue-net
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:size=32m,mode=0755,uid=10001,gid=10001
+      - /var/run:size=4m,mode=0755,uid=10001,gid=10001
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 128
+    networks:
+      - frontend-net
+
+  redis:
+    image: redis:7.4.1-alpine3.20
+    profiles: ["queue"]
+    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 128
+    networks:
+      - queue-net
+
+networks:
+  frontend-net:
+  queue-net:
+    internal: true
+
+volumes:
+  redis-data:

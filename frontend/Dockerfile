@@ -1,7 +1,7 @@
 FROM node:22.14.0-alpine3.21 AS build
 
 WORKDIR /app
-RUN npm install --global pnpm@11.9.0
+RUN npm install --global pnpm@10.15.1
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY frontend ./

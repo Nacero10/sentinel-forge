@@ -46,7 +46,7 @@ Stop the stack with `docker compose down`.
 
 ## Run locally on Windows or FLARE-VM
 
-Requirements: Python 3.12+, Node.js 22+, and npm. Run the backend and frontend in separate PowerShell windows.
+Requirements: Python 3.12+, Node.js 22.12+, and npm. Run the backend and frontend in separate PowerShell windows.
 
 ### Backend
 
@@ -66,7 +66,7 @@ Backend links:
 
 ```powershell
 cd frontend
-npm install --global pnpm@11.9.0
+npm install --global pnpm@10.15.1
 pnpm install --frozen-lockfile
 pnpm dev
 ```

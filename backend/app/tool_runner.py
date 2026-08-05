@@ -15,7 +15,7 @@ TOOL_DEFAULTS = {
     "floss": ("FLOSS_PATH", "floss", ("--json",)),
     "die": ("DIEC_PATH", "diec", ("-j",)),
     "yara": ("YARA_PATH", "yara", ()),
-    "peframe": ("PEFRAME_PATH", "peframe", ("--json",)),
+    "peframe": ("PEFRAME_PATH", "peframe", ("-j",)),
     "ssdeep": ("SSDEEP_PATH", "ssdeep", ("-b",)),
 }
 

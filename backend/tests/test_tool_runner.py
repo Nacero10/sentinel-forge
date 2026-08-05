@@ -57,6 +57,10 @@ class ToolRunnerTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "not available"):
                 asyncio.run(ToolRunner(registry).run("capa", sample))
 
+    def test_peframe_uses_its_documented_json_flag(self) -> None:
+        registry = ToolRegistry.from_mapping({"peframe": "C:\\Tools\\peframe.exe"})
+        self.assertEqual(registry.specs["peframe"].arguments, ("-j",))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatToolValue } from "../src/lib/tool-results";
 
 import {
   buildIntersection,
@@ -41,5 +42,12 @@ describe("malware analysis domain helpers", () => {
         message: "Running CAPA",
       }),
     ).toMatchObject({ progress: 100, fileLabel: "File 3/10", toolLabel: "CAPA" });
+  });
+});
+
+describe("tool result formatting", () => {
+  it("renders nested CLI JSON instead of object placeholders", () => {
+    expect(formatToolValue({ detects: [{ filetype: "PE64" }] })).toContain('"filetype": "PE64"');
+    expect(formatToolValue({ detects: [] })).not.toBe("[object Object]");
   });
 });

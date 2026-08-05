@@ -16,6 +16,7 @@ import {
 
 import { api } from "../lib/api";
 import { formatBytes } from "../lib/domain";
+import { formatToolValue } from "../lib/tool-results";
 import { MitreHeatmap } from "../components/MitreHeatmap";
 import { ThreatGauge } from "../components/ThreatGauge";
 import { Button, Card, SectionHeader, SeverityBadge, Skeleton, cn } from "../components/ui";
@@ -158,7 +159,7 @@ export function AnalysisDetailPage() {
                   </div>
                   <div className="mt-3 space-y-2">
                     {Object.entries(result).filter(([key]) => key !== "status").map(([key, value]) => (
-                      <div key={key} className="flex justify-between gap-4 text-[11px]"><span className="text-slate-600">{key.replaceAll("_", " ")}</span><span className="mono text-right text-slate-300">{String(value)}</span></div>
+                      <div key={key} className="grid gap-1 text-[11px]"><span className="text-slate-600">{key.replaceAll("_", " ")}</span><pre className="mono max-h-52 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-900/70 p-2 text-slate-300">{formatToolValue(value)}</pre></div>
                     ))}
                   </div>
                 </div>

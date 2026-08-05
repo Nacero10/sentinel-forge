@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
   Check,
+  ExternalLink,
   FileCode2,
   GripVertical,
   Pause,
@@ -233,6 +235,9 @@ export function UploadPage() {
                   {entry.progress && <p className="mono mt-1.5 text-[9px] text-slate-600">{entry.progress.fileLabel} · {entry.progress.toolLabel}</p>}
                 </div>
                 <div className="flex items-center justify-end gap-1">
+                  {entry.progress?.status === "complete" && entry.analysis && (
+                    <Link className="grid size-9 place-items-center rounded-md text-emerald-400 hover:bg-emerald-500/10" to={`/analysis/${entry.analysis.id}`} aria-label={`Open analysis details for ${entry.file.name}`}><ExternalLink className="size-4" /></Link>
+                  )}
                   <button className="grid size-9 cursor-pointer place-items-center rounded-md text-slate-600 hover:bg-slate-800 hover:text-white disabled:opacity-20" onClick={() => move(index, -1)} disabled={index === 0} aria-label={`Move ${entry.file.name} up`}><ArrowUp className="size-4" /></button>
                   <button className="grid size-9 cursor-pointer place-items-center rounded-md text-slate-600 hover:bg-slate-800 hover:text-white disabled:opacity-20" onClick={() => move(index, 1)} disabled={index === queue.length - 1} aria-label={`Move ${entry.file.name} down`}><ArrowDown className="size-4" /></button>
                   <button className="grid size-9 cursor-pointer place-items-center rounded-md text-slate-600 hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-20" onClick={() => setQueue((current) => current.filter((item) => item.id !== entry.id))} disabled={Boolean(batchId)} aria-label={`Remove ${entry.file.name}`}><Trash2 className="size-4" /></button>

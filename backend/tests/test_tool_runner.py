@@ -27,10 +27,9 @@ class ToolRunnerTests(unittest.TestCase):
             capa.touch()
             with patch.dict(os.environ, {"CAPA_PATH": str(capa), "FLOSS_PATH": str(Path(directory, "missing.exe"))}, clear=False):
                 registry = ToolRegistry.from_environment()
-
-        self.assertTrue(registry.specs["capa"].available)
-        self.assertFalse(registry.specs["floss"].available)
-        self.assertNotIn(str(Path.home()), registry.public_status()["floss"].get("path", ""))
+                self.assertTrue(registry.specs["capa"].available)
+                self.assertFalse(registry.specs["floss"].available)
+                self.assertNotIn(str(Path.home()), registry.public_status()["floss"].get("path", ""))
 
     def test_runner_passes_sample_as_an_argument_without_a_shell(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

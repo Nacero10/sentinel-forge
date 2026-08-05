@@ -112,6 +112,8 @@ $env:SENTINEL_SERVICE_NAME = "SOC Analyst"
 
 VirusTotal integration is not implemented in this web demo. A future isolated worker should read `VT_API_KEY` server-side. Never put this key in React code, screenshots, issues, commits, or chat messages, and review VirusTotal privacy rules before submitting any sample or hash.
 
+FLARE-VM tools are discovered from `PATH` or explicit environment variables such as `CAPA_PATH`, `FLOSS_PATH`, `DIEC_PATH`, `YARA_PATH`, `SSDEEP_PATH`, and `PEFRAME_PATH`. Paths remain local and must never be hardcoded in the public repository. PowerShell paths containing spaces are supported.
+
 ## API
 
 | Method | Endpoint | Purpose |

@@ -20,3 +20,11 @@ Set-ExecutionPolicy -Scope Process Bypass
 ```
 
 The generated environment file contains local executable paths and must not be committed. The installer does not execute malware samples. PEframe is installed from source into a dedicated virtual environment because it has no current PyPI distribution or standalone Windows release; if its legacy dependencies fail on the installed Python version, leave `PEFRAME_PATH` unset and use the remaining tools.
+
+YARA is an engine, not a signature feed. Set `YARA_RULES_PATH` separately to one reviewed `.yar`/`.yara` rule file before starting the backend. Sentinel Forge deliberately does not download an unversioned third-party rule collection automatically because rule provenance, licensing, false-positive testing, and update policy belong to the operator.
+
+```powershell
+$env:YARA_RULES_PATH = 'C:\Tools\SentinelForge\rules\soc-reviewed.yar'
+```
+
+Use [DEBUG_REAL_ANALYSIS.md](DEBUG_REAL_ANALYSIS.md) to verify availability and trace an upload through every parser.

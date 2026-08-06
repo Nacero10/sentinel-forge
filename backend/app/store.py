@@ -4,6 +4,7 @@ from copy import deepcopy
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from threading import RLock
+from pathlib import Path
 from typing import Any
 
 
@@ -134,6 +135,7 @@ class AnalysisStore:
         self._batches: dict[str, list[str]] = {}
         self._batch_state: dict[str, str] = {}
         self._progress: dict[str, list[dict[str, Any]]] = {}
+        self._sample_paths: dict[str, Path] = {}
 
     def list(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -147,6 +149,20 @@ class AnalysisStore:
     def add(self, item: dict[str, Any]) -> None:
         with self._lock:
             self._analyses[item["id"]] = deepcopy(item)
+
+    def set_sample_path(self, analysis_id: str, path: Path) -> None:
+        with self._lock:
+            if analysis_id not in self._analyses:
+                raise KeyError(analysis_id)
+            self._sample_paths[analysis_id] = path
+
+    def sample_path(self, analysis_id: str) -> Path | None:
+        with self._lock:
+            return self._sample_paths.get(analysis_id)
+
+    def clear_sample_path(self, analysis_id: str) -> None:
+        with self._lock:
+            self._sample_paths.pop(analysis_id, None)
 
     def create_batch(self, batch_id: str, analysis_ids: list[str]) -> None:
         with self._lock:

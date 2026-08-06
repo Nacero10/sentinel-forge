@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { useUiStore } from "../store/ui";
+import { api } from "../lib/api";
 import { Button, cn } from "./ui";
 
 const navigation = [
@@ -25,6 +27,9 @@ const navigation = [
 
 function Sidebar() {
   const { sidebarOpen, setSidebarOpen, viewerRole } = useUiStore();
+  const { data: runtime } = useQuery({ queryKey: ["tool-status"], queryFn: api.toolStatus, refetchInterval: 30_000 });
+  const availableTools = runtime ? Object.values(runtime.tools).filter((tool) => tool.available).length : 0;
+  const realMode = runtime?.analysis_mode === "real";
   const [isDesktop, setIsDesktop] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   useEffect(() => {
     const query = window.matchMedia("(min-width: 1024px)");
@@ -95,9 +100,11 @@ function Sidebar() {
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-40" />
               <span className="relative inline-flex size-2 rounded-full bg-emerald-400" />
             </span>
-            Demonstration mode
+            {realMode ? "Static tools connected" : "Demonstration mode"}
           </div>
-          <p className="mt-2 text-[11px] leading-5 text-slate-500">Safe six-stage analysis simulator</p>
+          <p className="mt-2 text-[11px] leading-5 text-slate-500">
+            {realMode ? `${availableTools}/${Object.keys(runtime?.tools ?? {}).length} CLI tools available` : "Safe six-stage analysis simulator"}
+          </p>
         </div>
       </aside>
     </>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import tempfile
 import unittest
@@ -60,6 +61,31 @@ class ToolRunnerTests(unittest.TestCase):
     def test_peframe_uses_its_documented_json_flag(self) -> None:
         registry = ToolRegistry.from_mapping({"peframe": "C:\\Tools\\peframe.exe"})
         self.assertEqual(registry.specs["peframe"].arguments, ("-j",))
+
+    def test_yara_requires_a_rule_file_not_a_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            yara = Path(directory, "yara.exe")
+            yara.touch()
+            with patch.dict(os.environ, {"YARA_PATH": str(yara), "YARA_RULES_PATH": directory}, clear=False):
+                registry = ToolRegistry.from_environment()
+
+        self.assertFalse(registry.specs["yara"].available)
+        self.assertIn("rule file", registry.public_status()["yara"]["reason"])
+
+    def test_runner_redacts_internal_sample_paths_from_cli_output(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory, "capa.exe")
+            sample = Path(directory, "private", "sample.bin")
+            executable.touch()
+            sample.parent.mkdir()
+            sample.touch()
+            registry = ToolRegistry.from_mapping({"capa": str(executable)})
+            process = _Process(stdout=json.dumps({"path": str(sample)}).encode(), stderr=f"failed on {sample}".encode())
+            with patch("backend.app.tool_runner.asyncio.create_subprocess_exec", new=AsyncMock(return_value=process)):
+                result = asyncio.run(ToolRunner(registry).run("capa", sample))
+
+        self.assertNotIn(str(sample), str(result))
+        self.assertEqual(result["result"]["path"], "[sample]")
 
 
 if __name__ == "__main__":

@@ -26,10 +26,11 @@ class ToolSpec:
     executable: Path | None
     arguments: tuple[str, ...]
     timeout_seconds: float
+    configuration_error: str | None = None
 
     @property
     def available(self) -> bool:
-        return bool(self.executable and self.executable.is_file())
+        return bool(self.executable and self.executable.is_file() and not self.configuration_error)
 
 
 class ToolRegistry:
@@ -46,13 +47,21 @@ class ToolRegistry:
             discovered = configured or shutil.which(command)
             executable = Path(discovered).expanduser().resolve() if discovered else None
             tool_arguments = arguments
-            if name == "yara" and yara_rules:
-                tool_arguments = (str(Path(yara_rules).expanduser().resolve()),)
+            configuration_error = None
+            if name == "yara":
+                if yara_rules:
+                    rules_path = Path(yara_rules).expanduser().resolve()
+                    tool_arguments = (str(rules_path),)
+                    if not rules_path.is_file():
+                        configuration_error = "YARA_RULES_PATH must point to an existing rule file"
+                else:
+                    configuration_error = "YARA_RULES_PATH is required"
             specs[name] = ToolSpec(
                 name=name,
                 executable=executable,
                 arguments=tool_arguments,
                 timeout_seconds=float(os.getenv(f"{name.upper()}_TIMEOUT_SECONDS", str(default_timeout))),
+                configuration_error=configuration_error,
             )
         return cls(specs)
 
@@ -65,10 +74,25 @@ class ToolRegistry:
         return cls(specs)
 
     def public_status(self) -> dict[str, dict[str, object]]:
-        return {
-            name: {"available": spec.available, "timeout_seconds": spec.timeout_seconds}
-            for name, spec in self.specs.items()
-        }
+        status = {}
+        for name, spec in self.specs.items():
+            item: dict[str, object] = {"available": spec.available, "timeout_seconds": spec.timeout_seconds}
+            if spec.configuration_error:
+                item["reason"] = spec.configuration_error
+            elif not spec.available:
+                item["reason"] = "Executable not found"
+            status[name] = item
+        return status
+
+
+def _redact_sample_path(value: object, sample: Path) -> object:
+    if isinstance(value, str):
+        return value.replace(str(sample), "[sample]").replace(sample.as_posix(), "[sample]")
+    if isinstance(value, list):
+        return [_redact_sample_path(item, sample) for item in value]
+    if isinstance(value, dict):
+        return {key: _redact_sample_path(item, sample) for key, item in value.items()}
+    return value
 
 
 class ToolRunner:
@@ -98,6 +122,7 @@ class ToolRunner:
             await process.communicate()
             return {"status": "timeout", "duration": round(time.monotonic() - started, 3)}
 
+        stdout_length = len(stdout)
         stdout = stdout[: self.output_limit]
         stderr = stderr[: min(self.output_limit, 64 * 1024)]
         text = stdout.decode("utf-8", errors="replace")
@@ -105,11 +130,13 @@ class ToolRunner:
             parsed: object = json.loads(text) if text.strip() else None
         except json.JSONDecodeError:
             parsed = text
+        parsed = _redact_sample_path(parsed, sample)
+        stderr_text = str(_redact_sample_path(stderr.decode("utf-8", errors="replace"), sample))
         return {
             "status": "complete" if process.returncode == 0 else "failed",
             "exit_code": process.returncode,
             "duration": round(time.monotonic() - started, 3),
             "result": parsed,
-            "stderr": stderr.decode("utf-8", errors="replace"),
-            "truncated": len(stdout) >= self.output_limit,
+            "stderr": stderr_text,
+            "truncated": stdout_length > self.output_limit,
         }

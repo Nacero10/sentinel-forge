@@ -3,7 +3,7 @@
 Sentinel Forge is a cyberdefense-style malware triage console for SOC analysts. It combines a React dashboard with a versioned FastAPI API for PE upload validation, batch progress, IOC review, MITRE ATT&CK visualization, sample comparison, hunting, and report export.
 
 > [!IMPORTANT]
-> This repository is a safe demonstration platform, not a malware sandbox. The backend validates PE structure and simulates six analysis stages. It does not execute uploaded files or call locally installed analysis tools.
+> This repository supports a safe simulator and an opt-in static CLI mode. Static mode reads uploaded PE files with configured command-line tools; it never launches the uploaded executable. It is still not a dynamic malware sandbox and should run only inside a dedicated analysis VM.
 
 ## Features
 
@@ -75,6 +75,36 @@ Open [http://localhost:5173](http://localhost:5173). Vite proxies HTTP and WebSo
 
 `uv` is optional; the commands above use standard Python tooling so a new FLARE-VM does not need it.
 
+### Enable installed FLARE-VM tools
+
+Set the tool paths and mode in the same PowerShell window that starts Uvicorn. Environment variables set in a different window are not inherited.
+
+```powershell
+Set-Location C:\Users\nacer\Desktop\sentinel-forge-main
+. .\.venv\Scripts\Activate.ps1
+
+$env:ANALYSIS_MODE = "real"
+$env:SAMPLE_STORAGE_ROOT = "C:\SentinelData\quarantine"
+$env:DELETE_SAMPLES_AFTER_ANALYSIS = "true"
+$env:DIEC_PATH = "C:\Tools\die\diec.exe"
+$env:SSDEEP_PATH = "C:\Users\nacer\Desktop\Tools\File Information\ssdeep.exe"
+$env:YARA_RULES_PATH = "C:\Tools\SentinelForge\rules\sentinel.yar"
+
+# If you used the bundled installer, this line sets every discovered path:
+. C:\Tools\SentinelForge\sentinel-tools.ps1
+
+python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open another PowerShell and verify the backend before starting the frontend:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/health | ConvertTo-Json
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/tools/status | ConvertTo-Json -Depth 6
+```
+
+The health result must say `"analysis_mode": "real"`. Tool status intentionally reports availability and configuration errors but never returns local executable paths. YARA remains unavailable until `YARA_RULES_PATH` points to a rule file. PEframe is optional.
+
 ## Verification
 
 From the repository root:
@@ -116,6 +146,8 @@ FLARE-VM tools are discovered from `PATH` or explicit environment variables such
 
 To install the supported headless tools under one folder, follow [docs/TOOLS.md](docs/TOOLS.md) or run `scripts\Install-AnalysisTools.ps1` from an elevated PowerShell on the dedicated FLARE-VM.
 
+For a command-by-command trace of an AetherDesk upload, tool invocation, parser output, and React rendering, use [docs/DEBUG_REAL_ANALYSIS.md](docs/DEBUG_REAL_ANALYSIS.md).
+
 ## API
 
 | Method | Endpoint | Purpose |
@@ -128,8 +160,9 @@ To install the supported headless tools under one folder, follow [docs/TOOLS.md]
 | `POST` | `/api/v1/hunt` | Search IOCs and ATT&CK techniques |
 | `GET` | `/api/v1/dashboard/stats` | Retrieve aggregate dashboard metrics |
 | `GET` | `/api/v1/compare?ids=...` | Compare two or three analyses |
+| `GET` | `/api/v1/tools/status` | Show safe runtime/tool readiness data |
 
-The health response includes `analysis_mode: "simulated"` so deployment checks cannot mistake this demo for a connected analysis worker.
+The health response includes `analysis_mode` so deployment checks can distinguish the simulator from a connected static-analysis worker.
 
 ## Repository layout
 

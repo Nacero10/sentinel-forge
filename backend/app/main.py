@@ -4,11 +4,13 @@ import asyncio
 import hashlib
 import hmac
 import io
+import logging
 import json
 import math
 import os
 import re
 import secrets
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,9 +24,12 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen.canvas import Canvas
 
 from .models import HuntRequest, QueueOrderRequest, SessionRequest
+from .analysis_pipeline import analyze_sample
 from .store import store
+from .tool_runner import ToolRegistry, ToolRunner
 
 
+LOGGER = logging.getLogger("sentinel_forge.analysis")
 MAX_FILE_SIZE = int(os.getenv("MAX_FILE_SIZE", str(50 * 1024 * 1024)))
 MAX_BATCH_SIZE = int(os.getenv("MAX_BATCH_SIZE", str(200 * 1024 * 1024)))
 MAX_REQUEST_SIZE = MAX_BATCH_SIZE + 5 * 1024 * 1024
@@ -39,6 +44,13 @@ API_TOKEN = os.getenv("SENTINEL_API_TOKEN", "")
 SERVER_ROLE = os.getenv("SENTINEL_SERVICE_ROLE", "analyst")
 SERVER_NAME = os.getenv("SENTINEL_SERVICE_NAME", "Authenticated analyst")
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").casefold() == "true"
+ANALYSIS_MODE = os.getenv("ANALYSIS_MODE", "simulated").casefold()
+if ANALYSIS_MODE not in {"simulated", "real"}:
+    raise RuntimeError("ANALYSIS_MODE must be 'simulated' or 'real'")
+SAMPLE_STORAGE_ROOT = Path(os.getenv("SAMPLE_STORAGE_ROOT", "quarantine")).resolve()
+DELETE_SAMPLES_AFTER_ANALYSIS = os.getenv("DELETE_SAMPLES_AFTER_ANALYSIS", "true").casefold() == "true"
+TOOL_REGISTRY = ToolRegistry.from_environment()
+TOOL_RUNNER = ToolRunner(TOOL_REGISTRY)
 SESSIONS: dict[str, dict[str, str]] = {}
 TOOLS = [
     ("capa", "Mapping capabilities with CAPA"),
@@ -185,8 +197,14 @@ def summary(item: dict[str, Any]) -> dict[str, Any]:
 
 
 @app.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "healthy", "analysis_mode": "simulated"}
+async def health() -> dict[str, Any]:
+    available = sum(bool(item["available"]) for item in TOOL_REGISTRY.public_status().values())
+    return {"status": "healthy", "analysis_mode": ANALYSIS_MODE, "available_tools": available}
+
+
+@app.get("/api/v1/tools/status")
+async def tools_status() -> dict[str, Any]:
+    return envelope({"analysis_mode": ANALYSIS_MODE, "tools": TOOL_REGISTRY.public_status()})
 
 
 @app.get("/api/v1/dashboard/stats")
@@ -263,10 +281,12 @@ async def get_analysis(analysis_id: str) -> dict[str, Any]:
     return envelope(item)
 
 
-async def read_valid_pe(upload: UploadFile) -> tuple[str, int, str]:
+async def read_valid_pe(upload: UploadFile, destination: Path | None = None) -> tuple[str, int, str]:
     clean_name = Path(upload.filename or "sample.exe").name
     if not re.fullmatch(r"[\w .()\-]{1,180}\.(?:exe|dll|sys|scr)", clean_name, re.IGNORECASE):
         raise api_error(422, "invalid_pe", "Only PE file extensions are accepted")
+    output = None
+    succeeded = False
     try:
         header = await upload.read(64)
         if len(header) < 64 or header[:2] != b"MZ":
@@ -278,6 +298,9 @@ async def read_valid_pe(upload: UploadFile) -> tuple[str, int, str]:
         if await upload.read(4) != b"PE\0\0":
             raise api_error(422, "invalid_pe", "File does not contain a valid PE signature")
         await upload.seek(0)
+        if destination is not None:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            output = destination.open("xb")
         digest = hashlib.sha256()
         size = 0
         while chunk := await upload.read(1024 * 1024):
@@ -285,9 +308,28 @@ async def read_valid_pe(upload: UploadFile) -> tuple[str, int, str]:
             if size > MAX_FILE_SIZE:
                 raise api_error(413, "file_too_large", f"Files must not exceed {MAX_FILE_SIZE // (1024 * 1024)} MB")
             digest.update(chunk)
+            if output is not None:
+                await asyncio.to_thread(output.write, chunk)
+        succeeded = True
         return clean_name, size, digest.hexdigest()
     finally:
+        if output is not None:
+            output.close()
+        if destination is not None and not succeeded:
+            destination.unlink(missing_ok=True)
         await upload.close()
+
+
+def remove_quarantined_sample(path: Path) -> None:
+    resolved = path.resolve()
+    if not resolved.is_relative_to(SAMPLE_STORAGE_ROOT):
+        raise RuntimeError("Refusing to remove a sample outside SAMPLE_STORAGE_ROOT")
+    resolved.unlink(missing_ok=True)
+    for directory in (resolved.parent, resolved.parent.parent):
+        try:
+            directory.rmdir()
+        except OSError:
+            break
 
 
 @app.post("/api/v1/batch-upload", status_code=202)
@@ -297,18 +339,27 @@ async def batch_upload(
 ) -> dict[str, Any]:
     if len(files) > MAX_BATCH_FILES:
         raise api_error(422, "batch_too_large", f"A batch may contain at most {MAX_BATCH_FILES} files")
-    validated: list[tuple[str, int, str]] = []
-    total_size = 0
-    for upload in files:
-        item = await read_valid_pe(upload)
-        total_size += item[1]
-        if total_size > MAX_BATCH_SIZE:
-            raise api_error(413, "batch_too_large", f"Combined batch size must not exceed {MAX_BATCH_SIZE // (1024 * 1024)} MB")
-        validated.append(item)
     batch_id = f"batch-{uuid.uuid4().hex[:12]}"
+    validated: list[tuple[str, str, int, str, Path | None]] = []
+    total_size = 0
+    try:
+        for upload in files:
+            analysis_id = f"an-{uuid.uuid4().hex[:10]}"
+            sample_path = SAMPLE_STORAGE_ROOT / batch_id / analysis_id / "sample.bin" if ANALYSIS_MODE == "real" else None
+            clean_name, size, digest = await read_valid_pe(upload, sample_path)
+            total_size += size
+            if total_size > MAX_BATCH_SIZE:
+                if sample_path is not None:
+                    remove_quarantined_sample(sample_path)
+                raise api_error(413, "batch_too_large", f"Combined batch size must not exceed {MAX_BATCH_SIZE // (1024 * 1024)} MB")
+            validated.append((analysis_id, clean_name, size, digest, sample_path))
+    except Exception:
+        for _, _, _, _, path in validated:
+            if path is not None:
+                remove_quarantined_sample(path)
+        raise
     created: list[dict[str, Any]] = []
-    for clean_name, size, digest in validated:
-        analysis_id = f"an-{uuid.uuid4().hex[:10]}"
+    for analysis_id, clean_name, size, digest, sample_path in validated:
         item = {
             "id": analysis_id,
             "filename": clean_name,
@@ -333,6 +384,8 @@ async def batch_upload(
             "sections": [],
         }
         store.add(item)
+        if sample_path is not None:
+            store.set_sample_path(analysis_id, sample_path)
         created.append(summary(item))
     store.create_batch(batch_id, [item["id"] for item in created])
     task = asyncio.create_task(process_batch(batch_id), name=f"analysis-{batch_id}")
@@ -351,35 +404,98 @@ async def process_batch(batch_id: str) -> None:
         if analysis_id is None:
             break
         file_index = len(completed) + 1
+        started = time.monotonic()
         store.update(analysis_id, status="analyzing")
         while store.batch_state(batch_id) == "paused":
             await asyncio.sleep(0.1)
-        for tool_index, (tool, message) in enumerate(TOOLS, start=1):
-            while store.batch_state(batch_id) == "paused":
-                await asyncio.sleep(0.1)
-            event = {
-                "batch_id": batch_id,
-                "analysis_id": analysis_id,
-                "file_index": file_index,
-                "total_files": total,
-                "progress": round(tool_index / len(TOOLS) * 94),
-                "tool": tool,
-                "status": "running",
-                "message": message,
-            }
-            store.add_progress(batch_id, event)
-            await asyncio.sleep(0.12)
-        completed_at = datetime.now(UTC).isoformat()
-        store.update(
-            analysis_id,
-            status="complete",
-            completed_at=completed_at,
-            analysis_time=round(len(TOOLS) * 0.12, 2),
-            tool_results={
-                tool: {"status": "complete", "duration": round(0.12 + index * 0.03, 2)}
-                for index, (tool, _) in enumerate(TOOLS)
-            },
-        )
+        if ANALYSIS_MODE == "real":
+            sample_path = store.sample_path(analysis_id)
+            completed_tools = 0
+
+            async def emit(tool: str, state: str) -> None:
+                nonlocal completed_tools
+                if state != "running":
+                    completed_tools += 1
+                message = next((label for name, label in TOOLS if name == tool), tool)
+                store.add_progress(
+                    batch_id,
+                    {
+                        "batch_id": batch_id,
+                        "analysis_id": analysis_id,
+                        "file_index": file_index,
+                        "total_files": total,
+                        "progress": min(94, round(max(1, completed_tools) / len(TOOLS) * 94)),
+                        "tool": tool,
+                        "status": "running" if state == "running" else ("failed" if state == "failed" else "running"),
+                        "message": f"{message}: {state}",
+                    },
+                )
+
+            if sample_path is None or not sample_path.is_file():
+                normalized = {"tool_results": {}, "strings": [], "iocs": [], "ioc_count": 0, "mitre_techniques": [], "hashes": {}, "threat_score": 0, "severity": "safe"}
+                final_status = "failed"
+            else:
+                try:
+                    normalized = await analyze_sample(sample_path, TOOL_REGISTRY, TOOL_RUNNER, emit)
+                    final_status = "complete"
+                except Exception:
+                    LOGGER.exception("Static analysis pipeline failed for analysis_id=%s", analysis_id)
+                    normalized = {
+                        "tool_results": {
+                            "pipeline": {
+                                "status": "failed",
+                                "insights": ["The internal analysis pipeline failed; inspect the backend log"],
+                            }
+                        },
+                        "strings": [],
+                        "iocs": [],
+                        "ioc_count": 0,
+                        "mitre_techniques": [],
+                        "hashes": {},
+                        "threat_score": 0,
+                        "severity": "safe",
+                    }
+                    final_status = "failed"
+            current = store.get(analysis_id) or {}
+            merged_hashes = dict(current.get("hashes", {})) | normalized.pop("hashes", {})
+            store.update(
+                analysis_id,
+                **normalized,
+                hashes=merged_hashes,
+                status=final_status,
+                completed_at=datetime.now(UTC).isoformat(),
+                analysis_time=round(time.monotonic() - started, 2),
+            )
+            if sample_path is not None and DELETE_SAMPLES_AFTER_ANALYSIS:
+                remove_quarantined_sample(sample_path)
+                store.clear_sample_path(analysis_id)
+            completion_message = "Analysis complete" if final_status == "complete" else "Analysis failed: sample unavailable"
+            completion_status = "complete" if final_status == "complete" else "failed"
+        else:
+            for tool_index, (tool, message) in enumerate(TOOLS, start=1):
+                while store.batch_state(batch_id) == "paused":
+                    await asyncio.sleep(0.1)
+                event = {
+                    "batch_id": batch_id,
+                    "analysis_id": analysis_id,
+                    "file_index": file_index,
+                    "total_files": total,
+                    "progress": round(tool_index / len(TOOLS) * 94),
+                    "tool": tool,
+                    "status": "running",
+                    "message": message,
+                }
+                store.add_progress(batch_id, event)
+                await asyncio.sleep(0.12)
+            store.update(
+                analysis_id,
+                status="complete",
+                completed_at=datetime.now(UTC).isoformat(),
+                analysis_time=round(len(TOOLS) * 0.12, 2),
+                tool_results={tool: {"status": "complete", "duration": round(0.12 + index * 0.03, 2)} for index, (tool, _) in enumerate(TOOLS)},
+            )
+            completion_message = "Analysis complete"
+            completion_status = "complete"
         store.add_progress(
             batch_id,
             {
@@ -389,8 +505,8 @@ async def process_batch(batch_id: str) -> None:
                 "total_files": total,
                 "progress": 100,
                 "tool": None,
-                "status": "complete",
-                "message": "Analysis complete",
+                "status": completion_status,
+                "message": completion_message,
             },
         )
         completed.add(analysis_id)

@@ -155,7 +155,9 @@ export function AnalysisDetailPage() {
                 <div key={tool} className="rounded-lg border border-slate-800 bg-slate-950/35 p-4 transition hover:border-slate-600">
                   <div className="flex items-center justify-between">
                     <span className="mono text-xs font-bold uppercase tracking-wider text-violet-300">{tool}</span>
-                    <span className="flex items-center gap-1 text-[10px] text-emerald-400"><Check className="size-3" /> complete</span>
+                    <span className={`flex items-center gap-1 text-[10px] ${result.status === "complete" ? "text-emerald-400" : result.status === "unavailable" ? "text-amber-400" : "text-rose-400"}`}>
+                      <Check className="size-3" /> {String(result.status ?? "unknown")}
+                    </span>
                   </div>
                   <div className="mt-3 space-y-2">
                     {Object.entries(result).filter(([key]) => key !== "status").map(([key, value]) => (

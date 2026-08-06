@@ -18,6 +18,7 @@ analysis_output/
 uploads/
 reports/
 samples/
+quarantine/
 *.log
 .idea/
 .vscode/

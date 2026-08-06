@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import io
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
+import backend.app.main as main_module
 
 
 def pe_bytes() -> bytes:
@@ -171,6 +175,79 @@ class ThreatApiTests(unittest.TestCase):
         )
         self.assertEqual(hunt.status_code, 200)
         self.assertEqual(hunt.json()["data"][0]["id"], "an-001")
+
+    def test_real_mode_quarantines_analyzes_and_removes_sample_without_exposing_path(self) -> None:
+        normalized = {
+            "tool_results": {"die": {"status": "complete", "insights": ["File type: PE64"], "result": {}}},
+            "strings": [],
+            "iocs": [],
+            "ioc_count": 0,
+            "mitre_techniques": [],
+            "hashes": {"ssdeep": "3:abc:def"},
+            "threat_score": 12,
+            "severity": "safe",
+        }
+        with tempfile.TemporaryDirectory() as directory, patch.object(main_module, "ANALYSIS_MODE", "real"), patch.object(
+            main_module, "SAMPLE_STORAGE_ROOT", Path(directory)
+        ), patch.object(main_module, "DELETE_SAMPLES_AFTER_ANALYSIS", True), patch.object(
+            main_module, "analyze_sample", new=AsyncMock(return_value=normalized)
+        ) as analyze:
+            created = self.client.post(
+                "/api/v1/batch-upload",
+                files={"files": ("fixture.exe", io.BytesIO(pe_bytes()), "application/octet-stream")},
+            ).json()["data"]
+            with self.client.websocket_connect(created["websocket_url"]) as socket:
+                while socket.receive_json()["status"] != "complete":
+                    pass
+            analysis_id = created["analyses"][0]["id"]
+            detail = self.client.get(f"/api/v1/analysis/{analysis_id}").json()["data"]
+
+            self.assertEqual(detail["tool_results"]["die"]["insights"], ["File type: PE64"])
+            self.assertNotIn("sample_path", detail)
+            self.assertFalse(any(Path(directory).rglob("sample.bin")))
+            analyzed_path = analyze.await_args.args[0]
+            self.assertEqual(analyzed_path.name, "sample.bin")
+
+    def test_tool_status_never_exposes_executable_paths(self) -> None:
+        response = self.client.get("/api/v1/tools/status")
+
+        self.assertEqual(response.status_code, 200)
+        serialized = response.text.casefold()
+        self.assertNotIn("c:\\", serialized)
+        self.assertIn("analysis_mode", response.json()["data"])
+
+    def test_real_mode_removes_partially_written_oversized_sample(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, patch.object(main_module, "ANALYSIS_MODE", "real"), patch.object(
+            main_module, "SAMPLE_STORAGE_ROOT", Path(directory)
+        ), patch.object(main_module, "MAX_FILE_SIZE", 200):
+            response = self.client.post(
+                "/api/v1/batch-upload",
+                files={"files": ("oversized.exe", io.BytesIO(pe_bytes()), "application/octet-stream")},
+            )
+
+            self.assertEqual(response.status_code, 413)
+            self.assertFalse(any(Path(directory).rglob("sample.bin")))
+
+    def test_real_mode_marks_pipeline_errors_failed_and_removes_sample(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, patch.object(main_module, "ANALYSIS_MODE", "real"), patch.object(
+            main_module, "SAMPLE_STORAGE_ROOT", Path(directory)
+        ), patch.object(main_module, "DELETE_SAMPLES_AFTER_ANALYSIS", True), patch.object(
+            main_module, "analyze_sample", new=AsyncMock(side_effect=RuntimeError("private path details"))
+        ):
+            created = self.client.post(
+                "/api/v1/batch-upload",
+                files={"files": ("fixture.exe", io.BytesIO(pe_bytes()), "application/octet-stream")},
+            ).json()["data"]
+            with self.client.websocket_connect(created["websocket_url"]) as socket:
+                final = None
+                while final is None or final["status"] not in {"complete", "failed"}:
+                    final = socket.receive_json()
+
+            detail = self.client.get(f"/api/v1/analysis/{created['analyses'][0]['id']}").json()["data"]
+            self.assertEqual(final["status"], "failed")
+            self.assertEqual(detail["status"], "failed")
+            self.assertNotIn("private path details", str(detail))
+            self.assertFalse(any(Path(directory).rglob("sample.bin")))
 
 
 if __name__ == "__main__":

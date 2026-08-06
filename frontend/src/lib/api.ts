@@ -7,6 +7,11 @@ export interface ApiEnvelope<T> {
   meta?: Record<string, unknown>;
 }
 
+export interface ToolStatus {
+  analysis_mode: "simulated" | "real";
+  tools: Record<string, { available: boolean; timeout_seconds: number; reason?: string }>;
+}
+
 export interface DashboardStats {
   total_samples: number;
   threats_detected: number;
@@ -68,6 +73,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  toolStatus: () => request<ToolStatus>("/api/v1/tools/status"),
   login: (accessToken: string) =>
     request<{ authenticated: boolean; role: "analyst" | "manager"; name?: string }>("/api/v1/session", {
       method: "POST",

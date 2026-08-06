@@ -114,6 +114,8 @@ VirusTotal integration is not implemented in this web demo. A future isolated wo
 
 FLARE-VM tools are discovered from `PATH` or explicit environment variables such as `CAPA_PATH`, `FLOSS_PATH`, `DIEC_PATH`, `YARA_PATH`, `SSDEEP_PATH`, and `PEFRAME_PATH`. Paths remain local and must never be hardcoded in the public repository. PowerShell paths containing spaces are supported.
 
+To install the supported headless tools under one folder, follow [docs/TOOLS.md](docs/TOOLS.md) or run `scripts\Install-AnalysisTools.ps1` from an elevated PowerShell on the dedicated FLARE-VM.
+
 ## API
 
 | Method | Endpoint | Purpose |

@@ -1,6 +1,6 @@
 # Static analysis tools
 
-Sentinel Forge supports six headless static-analysis tools. The installer downloads release artifacts from their official upstream repositories into one folder.
+Sentinel Forge supports five primary headless static-analysis CLIs plus an optional legacy PEframe adapter. The installer downloads release artifacts from their official upstream repositories into one folder.
 
 | Tool | Official source | Purpose |
 |---|---|---|
@@ -9,19 +9,20 @@ Sentinel Forge supports six headless static-analysis tools. The installer downlo
 | Detect It Easy CLI (`diec`) | https://github.com/horsicq/DIE-engine/releases | Format, compiler, linker, and packer detection |
 | YARA | https://github.com/VirusTotal/yara/releases | Rule-based matching |
 | SSDeep | https://github.com/ssdeep-project/ssdeep/releases | Context-triggered fuzzy hashes |
-| PEframe | https://github.com/guelfoweb/peframe | PE metadata and suspicious indicators |
+| Built-in `pefile` parser | https://github.com/erocarrera/pefile | PE headers, entropy, mitigations, imports, exports, sections, overlay, and imphash |
+| PEframe (optional) | https://github.com/guelfoweb/peframe | Additional legacy PE metadata |
 
 Run from an elevated PowerShell on the dedicated FLARE-VM:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
-.\scripts\Install-AnalysisTools.ps1 -InstallRoot C:\Tools\SentinelForge
-. C:\Tools\SentinelForge\sentinel-tools.ps1
+.\scripts\Install-AnalysisTools.ps1
+. "$env:LOCALAPPDATA\SentinelForge\tools\sentinel-tools.ps1"
 ```
 
-The generated environment file contains local executable paths and must not be committed. The installer does not execute malware samples. PEframe is installed from source into a dedicated virtual environment because it has no current PyPI distribution or standalone Windows release; if its legacy dependencies fail on the installed Python version, leave `PEFRAME_PATH` unset and use the remaining tools.
+The application automatically discovers this default install folder, so dot-sourcing the generated file is optional. The environment file is useful when you choose a custom `-InstallRoot`. It contains local executable paths and must not be committed. The installer does not execute malware samples. PEframe is skipped by default because its current source package does not create a working Windows console entry point on modern Python; the built-in parser replaces its essential evidence. To experiment with it, pass `-IncludeLegacyPEframe` and leave `PEFRAME_PATH` unset if installation fails.
 
-YARA is an engine, not a signature feed. Set `YARA_RULES_PATH` separately to one reviewed `.yar`/`.yara` rule file before starting the backend. Sentinel Forge deliberately does not download an unversioned third-party rule collection automatically because rule provenance, licensing, false-positive testing, and update policy belong to the operator.
+YARA is an engine, not a signature feed. Sentinel Forge ships a small reviewed triage rule file at `rules/sentinel-static.yar` and selects it automatically. Set `YARA_RULES_PATH` only to override it with your own reviewed `.yar`/`.yara` file. The installer deliberately does not download an unversioned third-party rule collection because rule provenance, licensing, false-positive testing, and update policy belong to the operator.
 
 ```powershell
 $env:YARA_RULES_PATH = 'C:\Tools\SentinelForge\rules\soc-reviewed.yar'

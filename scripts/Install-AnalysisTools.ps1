@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [string]$InstallRoot = 'C:\Tools\SentinelForge',
+    [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'SentinelForge\tools'),
+    [switch]$IncludeLegacyPEframe,
     [switch]$Force
 )
 
@@ -102,7 +103,7 @@ try {
     Install-ReleaseZip -Name 'ssdeep' -Repository 'ssdeep-project/ssdeep' -AssetPattern '(?i)win32-binary\.zip$'
 
     $peframeRoot = Join-Path $InstallRoot 'peframe'
-    if (-not (Test-Path -LiteralPath $peframeRoot) -or $Force) {
+    if ($IncludeLegacyPEframe -and (-not (Test-Path -LiteralPath $peframeRoot) -or $Force)) {
         if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'Git is required to install PEframe.' }
         if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw 'Python is required to install PEframe.' }
         if (Test-Path -LiteralPath $peframeRoot) { Remove-Item -LiteralPath $peframeRoot -Recurse -Force }

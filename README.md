@@ -8,7 +8,7 @@ Sentinel Forge is a cyberdefense-style malware triage console for SOC analysts. 
 ## Features
 
 - Dashboard metrics, threat trends, recent analyses, and activity feed
-- Multi-file PE upload with extension, size, signature, and SHA-256 checks
+- Multi-file PE upload with extension, size, signature, MD5, SHA-1, and SHA-256 checks
 - WebSocket progress for CAPA, FLOSS, Detect It Easy, YARA, PEframe, and SSDeep stages
 - Sample details with hashes, IOCs, ATT&CK techniques, strings, imports, exports, and sections
 - Comparison of two or three analyses and shared IOC discovery
@@ -80,18 +80,14 @@ Open [http://localhost:5173](http://localhost:5173). Vite proxies HTTP and WebSo
 Set the tool paths and mode in the same PowerShell window that starts Uvicorn. Environment variables set in a different window are not inherited.
 
 ```powershell
-Set-Location C:\Users\nacer\Desktop\sentinel-forge-main
+Set-Location C:\path\to\sentinel-forge
 . .\.venv\Scripts\Activate.ps1
 
 $env:ANALYSIS_MODE = "real"
 $env:SAMPLE_STORAGE_ROOT = "C:\SentinelData\quarantine"
 $env:DELETE_SAMPLES_AFTER_ANALYSIS = "true"
-$env:DIEC_PATH = "C:\Tools\die\diec.exe"
-$env:SSDEEP_PATH = "C:\Users\nacer\Desktop\Tools\File Information\ssdeep.exe"
-$env:YARA_RULES_PATH = "C:\Tools\SentinelForge\rules\sentinel.yar"
-
-# If you used the bundled installer, this line sets every discovered path:
-. C:\Tools\SentinelForge\sentinel-tools.ps1
+# Tools installed by scripts\Install-AnalysisTools.ps1 under LOCALAPPDATA are
+# discovered automatically. Explicit CAPA_PATH/FLOSS_PATH/etc. values override it.
 
 python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
@@ -103,7 +99,7 @@ Invoke-RestMethod http://127.0.0.1:8000/health | ConvertTo-Json
 Invoke-RestMethod http://127.0.0.1:8000/api/v1/tools/status | ConvertTo-Json -Depth 6
 ```
 
-The health result must say `"analysis_mode": "real"`. Tool status intentionally reports availability and configuration errors but never returns local executable paths. YARA remains unavailable until `YARA_RULES_PATH` points to a rule file. PEframe is optional.
+The health result must say `"analysis_mode": "real"`. Tool status intentionally reports availability and configuration errors but never returns local executable paths. The reviewed `rules/sentinel-static.yar` rules are used automatically; `YARA_RULES_PATH` can override them. PEframe is optional because the built-in headless PE parser already provides headers, imports, exports, sections, entropy, mitigations, overlays, and imphash.
 
 ## Verification
 
@@ -142,7 +138,7 @@ $env:SENTINEL_SERVICE_NAME = "SOC Analyst"
 
 VirusTotal integration is not implemented in this web demo. A future isolated worker should read `VT_API_KEY` server-side. Never put this key in React code, screenshots, issues, commits, or chat messages, and review VirusTotal privacy rules before submitting any sample or hash.
 
-FLARE-VM tools are discovered from `PATH` or explicit environment variables such as `CAPA_PATH`, `FLOSS_PATH`, `DIEC_PATH`, `YARA_PATH`, `SSDEEP_PATH`, and `PEFRAME_PATH`. Paths remain local and must never be hardcoded in the public repository. PowerShell paths containing spaces are supported.
+FLARE-VM tools are discovered, in order, from explicit environment variables, `PATH`, or `%LOCALAPPDATA%\SentinelForge\tools`. Supported overrides are `CAPA_PATH`, `FLOSS_PATH`, `DIEC_PATH`, `YARA_PATH`, `SSDEEP_PATH`, and `PEFRAME_PATH`. Paths remain local and must never be hardcoded in the public repository. PowerShell paths containing spaces are supported.
 
 To install the supported headless tools under one folder, follow [docs/TOOLS.md](docs/TOOLS.md) or run `scripts\Install-AnalysisTools.ps1` from an elevated PowerShell on the dedicated FLARE-VM.
 

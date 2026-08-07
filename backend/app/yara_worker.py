@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from itertools import islice
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -15,10 +16,10 @@ MAX_MATCH_BYTES = 128
 
 def serialize_matches(matches: Iterable[Any]) -> list[dict[str, Any]]:
     output = []
-    for match in list(matches)[:MAX_RULES]:
+    for match in islice(matches, MAX_RULES):
         strings = []
-        for string_match in list(match.strings)[:MAX_STRINGS_PER_RULE]:
-            for instance in list(string_match.instances)[:MAX_INSTANCES_PER_STRING]:
+        for string_match in islice(match.strings, MAX_STRINGS_PER_RULE):
+            for instance in islice(string_match.instances, MAX_INSTANCES_PER_STRING):
                 matched_data = bytes(instance.matched_data)[:MAX_MATCH_BYTES]
                 strings.append(
                     {
@@ -33,7 +34,7 @@ def serialize_matches(matches: Iterable[Any]) -> list[dict[str, Any]]:
             {
                 "rule": str(match.rule),
                 "namespace": str(match.namespace),
-                "tags": [str(tag) for tag in list(match.tags)[:50]],
+                "tags": [str(tag) for tag in islice(match.tags, 50)],
                 "meta": dict(match.meta),
                 "strings": strings,
             }

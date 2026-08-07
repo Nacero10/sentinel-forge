@@ -125,6 +125,39 @@ class AnalysisPipelineTests(unittest.TestCase):
         self.assertEqual(match["strings"][0]["offset"], 4096)
         self.assertEqual(normalized["tool_results"]["yara"]["matches"], ["AetherDesk_Config"])
 
+    def test_extracts_locations_from_capa_9_list_shaped_matches(self) -> None:
+        raw = {
+            "capa": {
+                "status": "complete",
+                "result": {
+                    "rules": {
+                        "resolve DNS": {
+                            "meta": {
+                                "name": "resolve DNS",
+                                "namespace": "communication/dns",
+                                "scopes": {"static": "function"},
+                            },
+                            "matches": [
+                                [
+                                    {"type": "absolute", "value": 0x140001000},
+                                    {"success": True, "locations": []},
+                                ],
+                                [
+                                    {"type": "absolute", "value": 0x140002000},
+                                    {"success": True, "locations": []},
+                                ],
+                            ],
+                        }
+                    }
+                },
+            }
+        }
+
+        capability = normalize_tool_results(raw)["capabilities"][0]
+
+        self.assertEqual(capability["match_count"], 2)
+        self.assertEqual(capability["locations"], ["0x140001000", "0x140002000"])
+
     def test_bounds_raw_cli_previews_sent_to_the_frontend(self) -> None:
         raw = {
             "capa": {

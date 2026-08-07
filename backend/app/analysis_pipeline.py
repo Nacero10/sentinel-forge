@@ -73,15 +73,30 @@ def _capa_capabilities(value: Any) -> list[dict[str, Any]]:
         if not isinstance(rule, dict):
             continue
         meta = rule.get("meta") if isinstance(rule.get("meta"), dict) else {}
-        matches = rule.get("matches") if isinstance(rule.get("matches"), dict) else {}
+        raw_matches = rule.get("matches")
+        if isinstance(raw_matches, dict):
+            match_locations = [str(location) for location in list(raw_matches)[:100]]
+            match_count = len(raw_matches)
+        elif isinstance(raw_matches, list):
+            match_locations = []
+            for match in raw_matches[:100]:
+                address = match[0] if isinstance(match, list) and match else None
+                if isinstance(address, dict) and isinstance(address.get("value"), int):
+                    match_locations.append(f"0x{address['value']:X}")
+                elif address is not None:
+                    match_locations.append(str(address))
+            match_count = len(raw_matches)
+        else:
+            match_locations = []
+            match_count = 0
         scopes = meta.get("scopes") if isinstance(meta.get("scopes"), dict) else {}
         capabilities.append(
             {
                 "name": str(meta.get("name") or rule_name),
                 "namespace": str(meta.get("namespace", "unknown")),
                 "scope": str(scopes.get("static") or scopes.get("dynamic") or "unknown"),
-                "match_count": len(matches),
-                "locations": [str(location) for location in list(matches)[:100]],
+                "match_count": match_count,
+                "locations": match_locations,
                 "authors": [str(item) for item in meta.get("authors", [])[:20]],
                 "references": [str(item) for item in meta.get("references", [])[:20]],
                 "attack": _capa_techniques({"attack": meta.get("attack", [])}),

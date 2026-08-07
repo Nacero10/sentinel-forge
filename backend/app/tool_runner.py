@@ -21,6 +21,25 @@ TOOL_DEFAULTS = {
     "ssdeep": ("SSDEEP_PATH", "ssdeep", ("-b",)),
 }
 BUNDLED_YARA_RULES = Path(__file__).resolve().parents[2] / "rules" / "sentinel-static.yar"
+LOCAL_TOOL_PATTERNS = {
+    "capa": ("capa/capa.exe", "capa/**/capa.exe"),
+    "floss": ("floss/floss.exe", "floss/**/floss.exe"),
+    "die": ("die/diec.exe", "die/**/diec.exe"),
+    "yara": ("yara/yara.exe", "yara/yara64.exe", "yara/**/yara.exe", "yara/**/yara64.exe"),
+    "ssdeep": ("ssdeep/ssdeep.exe", "ssdeep/**/ssdeep.exe"),
+}
+
+
+def _discover_local_install(name: str) -> str | None:
+    local_app_data = os.getenv("LOCALAPPDATA", "").strip()
+    if not local_app_data:
+        return None
+    root = Path(local_app_data) / "SentinelForge" / "tools"
+    for pattern in LOCAL_TOOL_PATTERNS.get(name, ()):
+        match = next((path for path in root.glob(pattern) if path.is_file()), None)
+        if match:
+            return str(match)
+    return None
 
 
 @dataclass(frozen=True)
@@ -47,7 +66,7 @@ class ToolRegistry:
         yara_rules = os.getenv("YARA_RULES_PATH", "").strip()
         for name, (variable, command, arguments) in TOOL_DEFAULTS.items():
             configured = os.getenv(variable, "").strip()
-            discovered = configured or shutil.which(command)
+            discovered = configured or shutil.which(command) or _discover_local_install(name)
             executable = Path(discovered).expanduser().resolve() if discovered else None
             tool_arguments = arguments
             configuration_error = None

@@ -24,6 +24,18 @@ class _Process:
 
 
 class ToolRunnerTests(unittest.TestCase):
+    def test_discovers_tools_from_the_standard_local_app_data_install(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory, "SentinelForge", "tools", "capa", "capa.exe")
+            executable.parent.mkdir(parents=True)
+            executable.write_bytes(b"fixture")
+            with patch.dict(os.environ, {"LOCALAPPDATA": directory, "CAPA_PATH": ""}, clear=False), patch(
+                "backend.app.tool_runner.shutil.which", return_value=None
+            ):
+                registry = ToolRegistry.from_environment()
+            self.assertEqual(registry.specs["capa"].executable, executable.resolve())
+            self.assertTrue(registry.specs["capa"].available)
+
     def test_registry_uses_environment_paths_and_reports_missing_tools(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             capa = Path(directory, "capa.exe")

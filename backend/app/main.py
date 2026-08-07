@@ -281,7 +281,7 @@ async def get_analysis(analysis_id: str) -> dict[str, Any]:
     return envelope(item)
 
 
-async def read_valid_pe(upload: UploadFile, destination: Path | None = None) -> tuple[str, int, str]:
+async def read_valid_pe(upload: UploadFile, destination: Path | None = None) -> tuple[str, int, dict[str, str]]:
     clean_name = Path(upload.filename or "sample.exe").name
     if not re.fullmatch(r"[\w .()\-]{1,180}\.(?:exe|dll|sys|scr)", clean_name, re.IGNORECASE):
         raise api_error(422, "invalid_pe", "Only PE file extensions are accepted")
@@ -301,17 +301,22 @@ async def read_valid_pe(upload: UploadFile, destination: Path | None = None) -> 
         if destination is not None:
             destination.parent.mkdir(parents=True, exist_ok=True)
             output = destination.open("xb")
-        digest = hashlib.sha256()
+        digests = {
+            "md5": hashlib.md5(usedforsecurity=False),
+            "sha1": hashlib.sha1(usedforsecurity=False),
+            "sha256": hashlib.sha256(),
+        }
         size = 0
         while chunk := await upload.read(1024 * 1024):
             size += len(chunk)
             if size > MAX_FILE_SIZE:
                 raise api_error(413, "file_too_large", f"Files must not exceed {MAX_FILE_SIZE // (1024 * 1024)} MB")
-            digest.update(chunk)
+            for digest in digests.values():
+                digest.update(chunk)
             if output is not None:
                 await asyncio.to_thread(output.write, chunk)
         succeeded = True
-        return clean_name, size, digest.hexdigest()
+        return clean_name, size, {name: digest.hexdigest() for name, digest in digests.items()}
     finally:
         if output is not None:
             output.close()
@@ -340,26 +345,26 @@ async def batch_upload(
     if len(files) > MAX_BATCH_FILES:
         raise api_error(422, "batch_too_large", f"A batch may contain at most {MAX_BATCH_FILES} files")
     batch_id = f"batch-{uuid.uuid4().hex[:12]}"
-    validated: list[tuple[str, str, int, str, Path | None]] = []
+    validated: list[tuple[str, str, int, dict[str, str], Path | None]] = []
     total_size = 0
     try:
         for upload in files:
             analysis_id = f"an-{uuid.uuid4().hex[:10]}"
             sample_path = SAMPLE_STORAGE_ROOT / batch_id / analysis_id / "sample.bin" if ANALYSIS_MODE == "real" else None
-            clean_name, size, digest = await read_valid_pe(upload, sample_path)
+            clean_name, size, hashes = await read_valid_pe(upload, sample_path)
             total_size += size
             if total_size > MAX_BATCH_SIZE:
                 if sample_path is not None:
                     remove_quarantined_sample(sample_path)
                 raise api_error(413, "batch_too_large", f"Combined batch size must not exceed {MAX_BATCH_SIZE // (1024 * 1024)} MB")
-            validated.append((analysis_id, clean_name, size, digest, sample_path))
+            validated.append((analysis_id, clean_name, size, hashes, sample_path))
     except Exception:
         for _, _, _, _, path in validated:
             if path is not None:
                 remove_quarantined_sample(path)
         raise
     created: list[dict[str, Any]] = []
-    for analysis_id, clean_name, size, digest, sample_path in validated:
+    for analysis_id, clean_name, size, hashes, sample_path in validated:
         item = {
             "id": analysis_id,
             "filename": clean_name,
@@ -374,7 +379,7 @@ async def batch_upload(
             "analysis_time": None,
             "ioc_count": 0,
             "uploader": SERVER_NAME if AUTH_REQUIRED else x_analyst_name,
-            "hashes": {"sha256": digest},
+            "hashes": hashes,
             "iocs": [],
             "mitre_techniques": [],
             "tool_results": {},

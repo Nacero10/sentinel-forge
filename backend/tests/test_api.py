@@ -203,6 +203,7 @@ class ThreatApiTests(unittest.TestCase):
             detail = self.client.get(f"/api/v1/analysis/{analysis_id}").json()["data"]
 
             self.assertEqual(detail["tool_results"]["die"]["insights"], ["File type: PE64"])
+            self.assertEqual(set(detail["hashes"]), {"md5", "sha1", "sha256", "ssdeep"})
             self.assertNotIn("sample_path", detail)
             self.assertFalse(any(Path(directory).rglob("sample.bin")))
             analyzed_path = analyze.await_args.args[0]

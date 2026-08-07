@@ -138,6 +138,22 @@ class ThreatApiTests(unittest.TestCase):
 
         self.assertEqual(self.client.post("/api/v1/batches/missing/state/pause").status_code, 404)
 
+    def test_progress_socket_accepts_the_default_ipv4_vite_origin(self) -> None:
+        created = self.client.post(
+            "/api/v1/batch-upload",
+            files={"files": ("origin-check.exe", io.BytesIO(pe_bytes()), "application/octet-stream")},
+        ).json()["data"]
+
+        with self.client.websocket_connect(
+            created["websocket_url"],
+            headers={"origin": "http://127.0.0.1:5173"},
+        ) as socket:
+            final = None
+            while final is None or final["status"] != "complete":
+                final = socket.receive_json()
+
+        self.assertEqual(final["progress"], 100)
+
     def test_filters_sorting_and_compare_validation(self) -> None:
         filtered = self.client.get(
             "/api/v1/analyses",

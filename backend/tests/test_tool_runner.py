@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -71,6 +72,21 @@ class ToolRunnerTests(unittest.TestCase):
 
         self.assertFalse(registry.specs["yara"].available)
         self.assertIn("rule file", registry.public_status()["yara"]["reason"])
+
+    def test_registry_prefers_isolated_yara_python_adapter_for_structured_results(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            yara = Path(directory, "yara.exe")
+            rules = Path(directory, "rules.yar")
+            yara.touch()
+            rules.write_text("rule smoke { condition: true }")
+            with patch.dict(os.environ, {"YARA_PATH": str(yara), "YARA_RULES_PATH": str(rules)}, clear=False), patch(
+                "backend.app.tool_runner.importlib.util.find_spec", return_value=object()
+            ):
+                registry = ToolRegistry.from_environment()
+
+        spec = registry.specs["yara"]
+        self.assertEqual(spec.executable, Path(sys.executable).resolve())
+        self.assertEqual(spec.arguments[:2], ("-m", "backend.app.yara_worker"))
 
     def test_runner_redacts_internal_sample_paths_from_cli_output(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

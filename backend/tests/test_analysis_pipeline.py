@@ -4,6 +4,7 @@ import asyncio
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from backend.app.analysis_pipeline import analyze_sample, normalize_tool_results
 
@@ -176,6 +177,31 @@ class AnalysisPipelineTests(unittest.TestCase):
         self.assertIn(("capa", "running"), events)
         self.assertIn(("capa", "complete"), events)
         self.assertIn(("peframe", "unavailable"), events)
+
+    def test_merges_headless_pe_metadata_with_parallel_tool_results(self) -> None:
+        metadata = {
+            "entropy": 7.1,
+            "hashes": {"imphash": "deadbeef"},
+            "imports": [{"library": "KERNEL32.dll", "function": "VirtualAllocEx", "category": "process_injection", "risk": "high"}],
+            "exports": [],
+            "sections": [{"name": ".text", "size": 1, "entropy": 7.1, "flags": "RWX", "suspicious": True}],
+            "pe_headers": {"machine": "AMD64"},
+            "overlay": {"present": False, "offset": None, "size": 0},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            sample = Path(directory, "sample.bin")
+            sample.write_bytes(b"harmless fixture")
+
+            async def emit(tool: str, state: str) -> None:
+                return None
+
+            with patch("backend.app.analysis_pipeline.analyze_pe_file", return_value=metadata):
+                result = asyncio.run(analyze_sample(sample, _Registry(), _Runner(), emit))
+
+        self.assertEqual(result["entropy"], 7.1)
+        self.assertEqual(result["hashes"]["imphash"], "deadbeef")
+        self.assertEqual(result["imports"][0]["function"], "VirtualAllocEx")
+        self.assertEqual(result["pe_headers"]["machine"], "AMD64")
 
 
 if __name__ == "__main__":

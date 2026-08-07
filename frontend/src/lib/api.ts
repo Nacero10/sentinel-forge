@@ -1,4 +1,5 @@
 import type { AnalysisSummary, ServerProgressEvent, Severity } from "./domain";
+import type { CapabilityEvidence, CorrelationEvidence, DetectionEvidence } from "../components/EvidencePanel";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
@@ -39,6 +40,14 @@ export interface AnalysisDetail extends AnalysisSummary {
   imports: Array<{ library: string; function: string; category: string; risk: string }>;
   exports: Array<{ name: string; ordinal: number }>;
   sections: Array<{ name: string; size: number; entropy: number; flags: string; suspicious: boolean }>;
+  capabilities: CapabilityEvidence[];
+  detections: DetectionEvidence[];
+  correlations: CorrelationEvidence[];
+  limitations: string[];
+  string_records: Array<Record<string, unknown>>;
+  yara_matches: Array<Record<string, unknown>>;
+  pe_headers: Record<string, unknown>;
+  overlay: { present: boolean; offset: number | null; size: number } | null;
 }
 
 export interface CompareResult {

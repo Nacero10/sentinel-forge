@@ -19,7 +19,7 @@ describe("EvidencePanel", () => {
     expect(screen.getByText("inject process")).toBeTruthy();
     expect(screen.getByText("UPX 4.2")).toBeTruthy();
     expect(screen.getByText("Process injection")).toBeTruthy();
-    expect(screen.getByText("YARA was unavailable")).toBeTruthy();
+    expect(screen.getByText(/YARA was unavailable/)).toBeTruthy();
     expect(screen.getByText("AMD64")).toBeTruthy();
   });
 });

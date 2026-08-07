@@ -18,6 +18,7 @@ import { api } from "../lib/api";
 import { formatBytes } from "../lib/domain";
 import { formatToolValue } from "../lib/tool-results";
 import { MitreHeatmap } from "../components/MitreHeatmap";
+import { EvidencePanel } from "../components/EvidencePanel";
 import { ThreatGauge } from "../components/ThreatGauge";
 import { Button, Card, SectionHeader, SeverityBadge, Skeleton, cn } from "../components/ui";
 
@@ -144,6 +145,7 @@ export function AnalysisDetailPage() {
         <Tabs.Root defaultValue="tools">
           <Tabs.List className="flex overflow-x-auto border-b border-slate-800 px-2" aria-label="Analysis result sections">
             <Tabs.Trigger value="tools" className={tabClass}>Tool results</Tabs.Trigger>
+            <Tabs.Trigger value="evidence" className={tabClass}>Correlated evidence</Tabs.Trigger>
             <Tabs.Trigger value="strings" className={tabClass}>Strings</Tabs.Trigger>
             <Tabs.Trigger value="imports" className={tabClass}>Imports / exports</Tabs.Trigger>
             <Tabs.Trigger value="sections" className={tabClass}>PE sections</Tabs.Trigger>
@@ -167,6 +169,17 @@ export function AnalysisDetailPage() {
                 </div>
               ))}
             </div>
+          </Tabs.Content>
+
+          <Tabs.Content value="evidence" className="p-5 outline-none">
+            <EvidencePanel
+              capabilities={data.capabilities ?? []}
+              detections={data.detections ?? []}
+              correlations={data.correlations ?? []}
+              limitations={data.limitations ?? []}
+              peHeaders={data.pe_headers ?? {}}
+              overlay={data.overlay ?? null}
+            />
           </Tabs.Content>
 
           <Tabs.Content value="strings" className="outline-none">

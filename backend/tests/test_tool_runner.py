@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from backend.app.tool_runner import ToolRegistry, ToolRunner
+import backend.app.tool_runner as tool_runner_module
 
 
 class _Process:
@@ -87,6 +88,20 @@ class ToolRunnerTests(unittest.TestCase):
         spec = registry.specs["yara"]
         self.assertEqual(spec.executable, Path(sys.executable).resolve())
         self.assertEqual(spec.arguments[:2], ("-m", "backend.app.yara_worker"))
+
+    def test_registry_automatically_uses_bundled_yara_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            yara = Path(directory, "yara.exe")
+            rules = Path(directory, "sentinel-static.yar")
+            yara.touch()
+            rules.write_text("rule smoke { condition: true }")
+            with patch.dict(os.environ, {"YARA_PATH": str(yara), "YARA_RULES_PATH": ""}, clear=False), patch.object(
+                tool_runner_module, "BUNDLED_YARA_RULES", rules
+            ), patch("backend.app.tool_runner.importlib.util.find_spec", return_value=object()):
+                registry = ToolRegistry.from_environment()
+
+        self.assertTrue(registry.specs["yara"].available)
+        self.assertIn(str(rules.resolve()), registry.specs["yara"].arguments)
 
     def test_runner_redacts_internal_sample_paths_from_cli_output(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

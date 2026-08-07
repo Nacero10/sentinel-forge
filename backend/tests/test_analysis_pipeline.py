@@ -25,21 +25,44 @@ class _Runner:
                 "rules": {
                     "inject process": {
                         "meta": {
+                            "name": "inject process",
+                            "namespace": "host-interaction/process/inject",
+                            "scopes": {"static": "function"},
+                            "authors": ["FLARE"],
+                            "references": ["https://attack.mitre.org/techniques/T1055/"],
                             "attack": [
                                 {"id": "T1055", "name": "Process Injection", "tactic": "Defense Evasion"},
                                 {"id": "T1105", "parts": ["Command and Control", "Ingress Tool Transfer"]},
-                            ]
-                        }
+                            ],
+                            "mbc": [{"id": "E1055", "parts": ["Process", "Inject"]}],
+                        },
+                        "matches": {"0x401000": {"success": True}, "0x402000": {"success": True}},
                     }
                 }
             },
             "floss": {
                 "strings": {
-                    "static_strings": [{"string": "https://control.example/payload"}],
-                    "decoded_strings": [{"string": "CreateRemoteThread"}],
+                    "static_strings": [
+                        {"string": "https://control.example/payload", "offset": 512, "encoding": "ASCII"}
+                    ],
+                    "decoded_strings": [
+                        {"string": "CreateRemoteThread", "address": 4198400, "decoded_at": 4199000}
+                    ],
                 }
             },
-            "die": {"detects": [{"filetype": "PE64", "values": [{"type": "Compiler", "name": "MSVC"}]}]},
+            "die": {
+                "detects": [
+                    {
+                        "filetype": "PE64",
+                        "offset": "0",
+                        "size": "29184",
+                        "values": [
+                            {"type": "Compiler", "name": "MSVC", "version": "19.36"},
+                            {"type": "Packer", "name": "UPX", "version": "4.2", "info": "NRV"},
+                        ],
+                    }
+                ]
+            },
             "yara": "Suspicious_Aether sample.bin\nPacked_PE sample.bin\n",
             "ssdeep": 'ssdeep,1.1--blocksize:hash:hash,"filename"\n6144:abc:def,"sample.bin"\n',
         }
@@ -61,9 +84,45 @@ class AnalysisPipelineTests(unittest.TestCase):
         self.assertEqual(normalized["iocs"][0]["type"], "url")
         self.assertEqual(normalized["hashes"]["ssdeep"], "6144:abc:def")
         self.assertEqual(normalized["tool_results"]["yara"]["matches"], ["Suspicious_Aether", "Packed_PE"])
+        self.assertEqual(normalized["capabilities"][0]["namespace"], "host-interaction/process/inject")
+        self.assertEqual(normalized["capabilities"][0]["match_count"], 2)
+        self.assertEqual(normalized["capabilities"][0]["locations"], ["0x401000", "0x402000"])
+        self.assertEqual(normalized["string_records"][0]["category"], "static")
+        self.assertEqual(normalized["string_records"][1]["decoded_at"], 4199000)
+        self.assertTrue(normalized["detections"][1]["suspicious"])
+        self.assertEqual(normalized["detections"][1]["type"], "Packer")
+        self.assertIn("packed_or_protected", {item["type"] for item in normalized["correlations"]})
+        self.assertIn("process_injection", {item["type"] for item in normalized["correlations"]})
         for result in normalized["tool_results"].values():
             self.assertIn("insights", result)
             self.assertNotIn("result", result)
+
+    def test_preserves_detailed_yara_match_metadata_when_adapter_returns_structured_json(self) -> None:
+        raw = {
+            "yara": {
+                "status": "complete",
+                "result": [
+                    {
+                        "rule": "AetherDesk_Config",
+                        "namespace": "soc",
+                        "tags": ["rat", "high-confidence"],
+                        "meta": {"family": "AetherDesk", "severity": 90},
+                        "strings": [
+                            {"identifier": "$config", "offset": 4096, "length": 8, "data_hex": "414554484552"}
+                        ],
+                    }
+                ],
+            }
+        }
+
+        normalized = normalize_tool_results(raw)
+
+        match = normalized["yara_matches"][0]
+        self.assertEqual(match["rule"], "AetherDesk_Config")
+        self.assertEqual(match["namespace"], "soc")
+        self.assertEqual(match["meta"]["family"], "AetherDesk")
+        self.assertEqual(match["strings"][0]["offset"], 4096)
+        self.assertEqual(normalized["tool_results"]["yara"]["matches"], ["AetherDesk_Config"])
 
     def test_bounds_raw_cli_previews_sent_to_the_frontend(self) -> None:
         raw = {

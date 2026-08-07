@@ -17,6 +17,20 @@ Sentinel Forge is a cyberdefense-style malware triage console for SOC analysts. 
 - Analyst and manager demonstration views
 - Responsive dark SOC interface
 
+## Screenshots
+
+### SOC dashboard
+
+![Sentinel Forge analysis operations dashboard](docs/screenshots/dashboard.png)
+
+### Analysis overview
+
+![AetherDesk static-analysis overview with hashes and threat score](docs/screenshots/analysis-overview.png)
+
+### Correlated evidence
+
+![MITRE ATT&CK mappings and normalized PE evidence](docs/screenshots/correlated-evidence.png)
+
 ## Stack
 
 | Layer | Technology |

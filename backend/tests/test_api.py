@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from backend.app.main import app
 import backend.app.main as main_module
@@ -153,6 +154,14 @@ class ThreatApiTests(unittest.TestCase):
                 final = socket.receive_json()
 
         self.assertEqual(final["progress"], 100)
+
+        with self.assertRaises(WebSocketDisconnect) as rejected:
+            with self.client.websocket_connect(
+                created["websocket_url"],
+                headers={"origin": "https://untrusted.example"},
+            ):
+                pass
+        self.assertEqual(rejected.exception.code, 4403)
 
     def test_filters_sorting_and_compare_validation(self) -> None:
         filtered = self.client.get(

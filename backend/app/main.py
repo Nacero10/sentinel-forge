@@ -36,7 +36,10 @@ MAX_REQUEST_SIZE = MAX_BATCH_SIZE + 5 * 1024 * 1024
 MAX_BATCH_FILES = 20
 ALLOWED_ORIGINS = {
     origin.strip()
-    for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
+    for origin in os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173",
+    ).split(",")
     if origin.strip()
 }
 AUTH_REQUIRED = os.getenv("AUTH_REQUIRED", "false").casefold() == "true"

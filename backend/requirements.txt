@@ -5,3 +5,4 @@ pydantic==2.11.9
 redis==6.4.0
 reportlab==4.4.4
 stix2==3.0.1
+pefile==2024.8.26

@@ -8,6 +8,7 @@ from io import StringIO
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from .pe_metadata import analyze_pe_file
 from .tool_runner import ToolRegistry, ToolRunner
 
 
@@ -390,5 +391,20 @@ async def analyze_sample(
         await emit(name, str(result["status"]))
         return name, result
 
-    pairs = await asyncio.gather(*(execute(name) for name in registry.specs))
-    return normalize_tool_results(dict(pairs))
+    async def inspect_pe() -> tuple[dict[str, Any], str | None]:
+        try:
+            return await asyncio.to_thread(analyze_pe_file, sample), None
+        except Exception as error:
+            return {}, type(error).__name__
+
+    pairs, (pe_metadata, pe_error) = await asyncio.gather(
+        asyncio.gather(*(execute(name) for name in registry.specs)),
+        inspect_pe(),
+    )
+    normalized = normalize_tool_results(dict(pairs))
+    if pe_error:
+        normalized["limitations"].append(f"Headless PE metadata parsing failed ({pe_error})")
+        return normalized
+    normalized["hashes"] = dict(normalized["hashes"]) | dict(pe_metadata.pop("hashes", {}))
+    normalized.update(pe_metadata)
+    return normalized

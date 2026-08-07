@@ -20,6 +20,7 @@ TOOL_DEFAULTS = {
     "peframe": ("PEFRAME_PATH", "peframe", ("-j",)),
     "ssdeep": ("SSDEEP_PATH", "ssdeep", ("-b",)),
 }
+BUNDLED_YARA_RULES = Path(__file__).resolve().parents[2] / "rules" / "sentinel-static.yar"
 
 
 @dataclass(frozen=True)
@@ -51,17 +52,15 @@ class ToolRegistry:
             tool_arguments = arguments
             configuration_error = None
             if name == "yara":
-                if yara_rules:
-                    rules_path = Path(yara_rules).expanduser().resolve()
-                    if not rules_path.is_file():
-                        configuration_error = "YARA_RULES_PATH must point to an existing rule file"
-                    elif importlib.util.find_spec("yara") is not None:
+                rules_path = Path(yara_rules).expanduser().resolve() if yara_rules else BUNDLED_YARA_RULES.resolve()
+                if rules_path.is_file():
+                    if importlib.util.find_spec("yara") is not None:
                         executable = Path(sys.executable).resolve()
                         tool_arguments = ("-m", "backend.app.yara_worker", str(rules_path))
                     else:
                         tool_arguments = (str(rules_path),)
                 else:
-                    configuration_error = "YARA_RULES_PATH is required"
+                    configuration_error = "YARA_RULES_PATH must point to an existing rule file"
             specs[name] = ToolSpec(
                 name=name,
                 executable=executable,

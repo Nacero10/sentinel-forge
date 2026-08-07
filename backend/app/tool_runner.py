@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import os
 import shutil
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,9 +53,13 @@ class ToolRegistry:
             if name == "yara":
                 if yara_rules:
                     rules_path = Path(yara_rules).expanduser().resolve()
-                    tool_arguments = (str(rules_path),)
                     if not rules_path.is_file():
                         configuration_error = "YARA_RULES_PATH must point to an existing rule file"
+                    elif importlib.util.find_spec("yara") is not None:
+                        executable = Path(sys.executable).resolve()
+                        tool_arguments = ("-m", "backend.app.yara_worker", str(rules_path))
+                    else:
+                        tool_arguments = (str(rules_path),)
                 else:
                     configuration_error = "YARA_RULES_PATH is required"
             specs[name] = ToolSpec(
